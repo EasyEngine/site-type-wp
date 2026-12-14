@@ -229,6 +229,7 @@ Feature: WordPress site lifecycle (create, info, list, enable/disable, restart/r
     And a GET request to 'http://bh-site-type-wp-basic.test/WP-Content/Uploads/evil.php' should return 403
     And a GET request to 'http://bh-site-type-wp-basic.test/wp-content/uploads/evil.PHP' should return 403
     And a GET request to 'http://bh-site-type-wp-basic.test/wp-content/uploads/evil%0Ab.php' should return 403
+    And a GET request to 'http://bh-site-type-wp-basic.test/wp-content/upload%C5%BF/evil.php' should return 403
     # Images under uploads keep the static-file cache headers.
     When I run 'mkdir -p {SITES_DIR}/bh-site-type-wp-basic.test/app/htdocs/wp-content/uploads'
     And I run 'cp {SITES_DIR}/bh-site-type-wp-basic.test/app/htdocs/wp-admin/images/wordpress-logo.png {SITES_DIR}/bh-site-type-wp-basic.test/app/htdocs/wp-content/uploads/bh-logo.png'
