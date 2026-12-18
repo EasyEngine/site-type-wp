@@ -209,6 +209,14 @@ Feature: WordPress site lifecycle (create, info, list, enable/disable, restart/r
     Then the command should succeed
     When I run WP-CLI 'config has COOKIE_DOMAIN' on site 'bh-site-type-wp-basic.test'
     Then the command should fail
+    # EasyEngine's cron job is the only WP-Cron runner.
+    When I run WP-CLI 'config get DISABLE_WP_CRON' on site 'bh-site-type-wp-basic.test'
+    Then STDOUT should match '/^(1|true)$/m'
+    When I run 'bin/ee cron list bh-site-type-wp-basic.test'
+    Then STDOUT should contain:
+      """
+      sh -c 'wp cron event run --due-now'
+      """
     And the file '{SITES_DIR}/bh-site-type-wp-basic.test/app/wp-config.php' should contain:
       """
       $_SERVER['HTTP_X_FORWARDED_PROTO'] == 'https'
