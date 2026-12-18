@@ -14,9 +14,17 @@ use EE\Site\Type\WordPress;
  */
 class DisableWpCron extends Base {
 
+	/**
+	 * Loads WordPress, so a define in a file wp-config.php requires, or in a plugin, counts, and is_multisite() sees a site converted after create.
+	 * A mention that defined nothing (commented out, in a branch that didn't run) is reported apart: `wp config set` and `delete` would edit it.
+	 */
+	const PROBE = 'echo "DISABLE_WP_CRON:", defined( "DISABLE_WP_CRON" ) ? var_export( (bool) DISABLE_WP_CRON, true )'
+		. ' : ( false === strpos( file_get_contents( WP_CLI\Utils\locate_wp_config() ), "DISABLE_WP_CRON" ) ? "undefined" : "mentioned" ),'
+		. ' " MULTISITE:", (int) is_multisite();';
+
 	private $sites = [];
 
-	/** @var array site_url => [ 'path' => site dir, 'cron' => the job before up() rewrote it, or null ]. */
+	/** @var array site_url => [ 'path' => site dir, 'added' => whether up() added the constant, 'cron' => the job before up() rewrote it, or null ]. */
 	private $changed = [];
 
 	public function __construct() {
@@ -57,21 +65,21 @@ class DisableWpCron extends Base {
 	}
 
 	/**
-	 * Put back the job commands and remove the constants added by up().
+	 * Remove the constants added by up() and put back the job commands.
 	 */
 	public function down() {
 
 		foreach ( array_reverse( $this->changed, true ) as $site_url => $change ) {
 			try {
+				// On failure the loop job stays: with the constant still set, the old job would leave the subsites without cron.
+				if ( $change['added'] && 0 !== $this->wp( $change['path'], 'config delete DISABLE_WP_CRON --type=constant' )->return_code ) {
+					throw new \Exception( 'could not remove DISABLE_WP_CRON from wp-config.php' );
+				}
 				if ( $change['cron'] ) {
 					self::set_command( $change['cron']->id, $change['cron']->command );
 				}
-				chdir( $change['path'] );
-				if ( 0 !== $this->wp( 'config delete DISABLE_WP_CRON --type=constant' )->return_code ) {
-					throw new \Exception( '`wp config delete DISABLE_WP_CRON` failed' );
-				}
 			} catch ( \Throwable $e ) {
-				EE::warning( "Could not remove DISABLE_WP_CRON from $site_url: " . $e->getMessage() );
+				EE::warning( "Could not revert the WP-Cron change of $site_url: " . $e->getMessage() );
 			}
 		}
 		$this->changed = [];
@@ -85,7 +93,7 @@ class DisableWpCron extends Base {
 		$job = $this->get_default_job( $site->site_url );
 		if ( ! $job ) {
 			// Without the job, the constant would stop the site's WP-Cron.
-			EE::log( "Left WP-Cron of $site->site_url as is: its EasyEngine cron job '" . WordPress::CRON_COMMAND . "' was removed or changed." );
+			EE::log( "Left WP-Cron of $site->site_url as is: it has no EasyEngine cron job running '" . WordPress::CRON_COMMAND . "'." );
 
 			return;
 		}
@@ -101,38 +109,56 @@ class DisableWpCron extends Base {
 			return;
 		}
 
-		chdir( $site->site_fs_path );
-		// Loads WordPress, so a value set in a file wp-config.php requires, or in a plugin, counts too.
-		$code   = 'echo "DISABLE_WP_CRON:", defined( "DISABLE_WP_CRON" ) ? "defined" : "undefined";';
-		$result = $this->wp( 'eval ' . escapeshellarg( $code ) );
-		if ( ! preg_match( '/DISABLE_WP_CRON:(defined|undefined)/', $result->stdout, $matches ) ) {
-			EE::warning( "Skipped setting DISABLE_WP_CRON on $site->site_url: WordPress did not load (" . $this->last_line( $result ) . "). Once it works, run: $manual" );
-
-			return;
-		}
-		if ( 'defined' === $matches[1] ) {
-			EE::log( "Left WP-Cron of $site->site_url as is: DISABLE_WP_CRON is already defined." );
+		$result = $this->wp( $site->site_fs_path, 'eval ' . escapeshellarg( self::PROBE ) );
+		if ( ! preg_match( '/DISABLE_WP_CRON:(true|false|mentioned|undefined) MULTISITE:([01])/', $result->stdout, $matches ) ) {
+			$reason = $this->last_line( $result );
+			EE::warning( "Skipped setting DISABLE_WP_CRON on $site->site_url: WordPress did not load ($reason). Once it works, run: $manual" );
 
 			return;
 		}
 
-		$result = $this->wp( 'config set DISABLE_WP_CRON true --raw --type=constant' );
-		if ( 0 !== $result->return_code ) {
-			EE::warning( "Could not set DISABLE_WP_CRON on $site->site_url (" . $this->last_line( $result ) . "). Run: $manual" );
+		$state     = $matches[1];
+		$multisite = '1' === $matches[2];
+		if ( 'false' === $state ) {
+			EE::log( "Left WP-Cron of $site->site_url as is: DISABLE_WP_CRON is already set to false." );
 
 			return;
 		}
-		$this->changed[ $site->site_url ] = [
-			'path' => $site->site_fs_path,
-			'cron' => null,
+		if ( 'mentioned' === $state ) {
+			EE::warning( "Skipped setting DISABLE_WP_CRON on $site->site_url: wp-config.php mentions it without defining it. Check it, then run: $manual" );
+
+			return;
+		}
+
+		$change = [
+			'path'  => $site->site_fs_path,
+			'added' => 'undefined' === $state,
+			'cron'  => null,
 		];
+		if ( $change['added'] ) {
+			$result = $this->wp( $site->site_fs_path, 'config set DISABLE_WP_CRON true --raw --type=constant' );
+			if ( 0 !== $result->return_code ) {
+				EE::warning( "Could not set DISABLE_WP_CRON on $site->site_url (" . $this->last_line( $result ) . "). Run: $manual" );
 
-		// The constant first: with WP-Cron still on, the loop's own `wp site list` would arm the main site's lock.
-		if ( 'wp' !== $site->app_sub_type ) {
-			self::set_command( $job->id, self::wrap( WordPress::MULTISITE_CRON_COMMAND ) );
-			$this->changed[ $site->site_url ]['cron'] = $job;
+				return;
+			}
+			$this->changed[ $site->site_url ] = $change;
 		}
-		EE::log( "Set DISABLE_WP_CRON on $site->site_url: its EasyEngine cron job now runs WP-Cron alone." );
+
+		// After the constant: with WP-Cron still on, the loop's own `wp site list` would arm the main site's lock.
+		if ( $multisite ) {
+			self::set_command( $job->id, self::wrap( WordPress::MULTISITE_CRON_COMMAND ) );
+			$change['cron']                   = $job;
+			$this->changed[ $site->site_url ] = $change;
+		}
+
+		if ( $change['added'] ) {
+			EE::log( "Set DISABLE_WP_CRON on $site->site_url: its EasyEngine cron job now runs WP-Cron alone." );
+		} elseif ( $multisite ) {
+			EE::log( "$site->site_url already sets DISABLE_WP_CRON: its EasyEngine cron job now runs every subsite." );
+		} else {
+			EE::log( "Left WP-Cron of $site->site_url as is: DISABLE_WP_CRON is already true." );
+		}
 	}
 
 	/**
@@ -170,11 +196,17 @@ class DisableWpCron extends Base {
 	}
 
 	/**
-	 * Run WP-CLI in the php container of the site in the current directory.
+	 * Run WP-CLI in the site's php container.
 	 *
-	 * @param string $args Arguments, already shell-escaped.
+	 * @param string $site_path Site directory.
+	 * @param string $args      Arguments, already shell-escaped.
 	 */
-	private function wp( string $args ) {
+	private function wp( string $site_path, string $args ) {
+
+		// docker_compose_with_custom() looks for the site's custom compose files in the current directory.
+		if ( ! is_dir( $site_path ) || ! chdir( $site_path ) ) {
+			throw new \Exception( "could not change to $site_path" );
+		}
 
 		return EE::launch( \EE_DOCKER::docker_compose_with_custom() . " exec -T --user='www-data' php wp $args" );
 	}
