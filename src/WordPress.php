@@ -37,6 +37,17 @@ class WordPress extends EE_Site_Command {
 	const SUPPORTED_PHP_VERSIONS = [ '5.6', '7.0', '7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6', 'latest' ];
 
 	/**
+	 * Command of the site's EasyEngine cron job, its only WP-Cron runner: new sites get DISABLE_WP_CRON.
+	 */
+	const CRON_COMMAND = 'wp cron event run --due-now';
+
+	/**
+	 * Without --url only the main site's events run. Not `--network`: older WP-CLI lacks it, and it stops at the first site whose run is in progress.
+	 * Archived, spam and deleted subsites are left out, as WordPress itself never runs their cron.
+	 */
+	const MULTISITE_CRON_COMMAND = 'wp site list --field=url --archived=0 --spam=0 --deleted=0 | xargs -I {} wp cron event run --due-now --url={}';
+
+	/**
 	 * @var string $cache_type Type of caching being used.
 	 */
 	private $cache_type;
@@ -1055,7 +1066,8 @@ class WordPress extends EE_Site_Command {
 
 		\EE::log( 'Creating cron entry' );
 		$cron_interval = rand( 0, 9 );
-		\EE::runcommand( 'cron create ' . $this->site_data['site_url'] . " --user=www-data --command='wp cron event run --due-now' --schedule='$cron_interval/10 * * * *'" );
+		$cron_command  = 'wp' === $this->site_data['app_sub_type'] ? self::CRON_COMMAND : self::MULTISITE_CRON_COMMAND;
+		\EE::runcommand( 'cron create ' . $this->site_data['site_url'] . " --user=www-data --command='$cron_command' --schedule='$cron_interval/10 * * * *'" );
 
 		$env_type = \EE::get_runner()->config['env'];
 		if ( ! empty( $env_type ) && in_array( $env_type, [ 'develop', 'development', 'local', 'staging' ] ) ) {
@@ -1214,6 +1226,10 @@ class WordPress extends EE_Site_Command {
 			$extra_php .= "\n\nif ( file_exists( ABSPATH . '/wp-content/mu-plugins/000-pre-vip-config/requires.php' ) ) {\n	require_once( ABSPATH . '/wp-content/mu-plugins/000-pre-vip-config/requires.php' );\n}";
 			$extra_php .= "\n\nif ( file_exists( ABSPATH . '/wp-content/vip-config/vip-config.php' ) ) {\n	require_once( ABSPATH . '/wp-content/vip-config/vip-config.php' );\n}";
 		}
+
+		// Guarded and after the VIP requires, so a value set there wins.
+		$extra_php .= "\n\n// WP-Cron runs from this site's EasyEngine cron job (ee cron list)."
+			. "\nif ( ! defined( 'DISABLE_WP_CRON' ) ) {\n	define( 'DISABLE_WP_CRON', true );\n}";
 
 		$db_host                  = isset( $this->site_data['db_port'] ) ? $this->site_data['db_host'] . ':' . $this->site_data['db_port'] : $this->site_data['db_host'];
 		$wp_config_create_command = sprintf( 'wp config create --dbuser=%s --dbname=%s --dbpass=%s --dbhost=%s %s --extra-php="%s"', escapeshellarg( $this->site_data['db_user'] ), escapeshellarg( $this->site_data['db_name'] ), escapeshellarg( $this->site_data['db_password'] ), escapeshellarg( $db_host ), $config_arguments, $extra_php );
