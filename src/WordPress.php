@@ -44,8 +44,9 @@ class WordPress extends EE_Site_Command {
 	/**
 	 * Without --url only the main site's events run. Not `--network`: older WP-CLI lacks it, and it stops at the first site whose run is in progress.
 	 * Archived, spam and deleted subsites are left out, as WordPress itself never runs their cron.
+	 * The inner xargs turns a subsite's exit 255, which would stop the outer one, into 124, so the later subsites still run.
 	 */
-	const MULTISITE_CRON_COMMAND = 'wp site list --field=url --archived=0 --spam=0 --deleted=0 | xargs -I {} wp cron event run --due-now --url={}';
+	const MULTISITE_CRON_COMMAND = 'wp site list --field=url --archived=0 --spam=0 --deleted=0 | xargs -I {} xargs wp cron event run --due-now --url={}';
 
 	/**
 	 * @var string $cache_type Type of caching being used.

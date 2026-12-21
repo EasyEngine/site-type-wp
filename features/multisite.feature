@@ -35,7 +35,7 @@ Feature: WordPress multisite (--mu=subdir|subdom)
     When I run 'bin/ee cron list bh-site-type-wp-subdir.test'
     Then STDOUT should contain:
       """
-      sh -c 'wp site list --field=url --archived=0 --spam=0 --deleted=0 | xargs -I {} wp cron event run --due-now --url={}'
+      sh -c 'wp site list --field=url --archived=0 --spam=0 --deleted=0 | xargs -I {} xargs wp cron event run --due-now --url={}'
       """
     When I run WP-CLI 'config get DISABLE_WP_CRON' on site 'bh-site-type-wp-subdir.test'
     Then STDOUT should match '/^(1|true)$/m'
