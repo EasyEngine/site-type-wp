@@ -1069,6 +1069,7 @@ class WordPress extends EE_Site_Command {
 		$cron_interval = rand( 0, 9 );
 		$cron_command  = 'wp' === $this->site_data['app_sub_type'] ? self::CRON_COMMAND : self::MULTISITE_CRON_COMMAND;
 		\EE::runcommand( 'cron create ' . $this->site_data['site_url'] . " --user=www-data --command='$cron_command' --schedule='$cron_interval/10 * * * *'" );
+		$this->disable_wp_cron();
 
 		$env_type = \EE::get_runner()->config['env'];
 		if ( ! empty( $env_type ) && in_array( $env_type, [ 'develop', 'development', 'local', 'staging' ] ) ) {
@@ -1228,10 +1229,6 @@ class WordPress extends EE_Site_Command {
 			$extra_php .= "\n\nif ( file_exists( ABSPATH . '/wp-content/vip-config/vip-config.php' ) ) {\n	require_once( ABSPATH . '/wp-content/vip-config/vip-config.php' );\n}";
 		}
 
-		// Guarded and after the VIP requires, so a value set there wins.
-		$extra_php .= "\n\n// WP-Cron runs from this site's EasyEngine cron job (ee cron list)."
-			. "\nif ( ! defined( 'DISABLE_WP_CRON' ) ) {\n	define( 'DISABLE_WP_CRON', true );\n}";
-
 		$db_host                  = isset( $this->site_data['db_port'] ) ? $this->site_data['db_host'] . ':' . $this->site_data['db_port'] : $this->site_data['db_host'];
 		$wp_config_create_command = sprintf( 'wp config create --dbuser=%s --dbname=%s --dbpass=%s --dbhost=%s %s --extra-php="%s"', escapeshellarg( $this->site_data['db_user'] ), escapeshellarg( $this->site_data['db_name'] ), escapeshellarg( $this->site_data['db_password'] ), escapeshellarg( $db_host ), $config_arguments, $extra_php );
 
@@ -1254,6 +1251,25 @@ class WordPress extends EE_Site_Command {
 			$this->catch_clean( $e );
 		}
 
+	}
+
+	/**
+	 * Hands WP-Cron to the site's EasyEngine cron job. Called once the job exists, so the constant never leaves the site without a runner.
+	 */
+	private function disable_wp_cron() {
+
+		// wp_download_and_config() moved wp-config.php one level above the WordPress root; /var/www is the site's app dir.
+		$config_dir = substr( dirname( $this->site_data['site_container_fs_path'] ), strlen( '/var/www' ) );
+		$wp_config  = $this->site_data['site_fs_path'] . "/app$config_dir/wp-config.php";
+		$config     = (string) file_get_contents( $wp_config );
+		$anchor     = strpos( $config, "/* That's all, stop editing!" );
+		// Guarded and after the VIP requires, so a value set there wins.
+		$define = "// WP-Cron runs from this site's EasyEngine cron job (ee cron list).\n"
+			. "if ( ! defined( 'DISABLE_WP_CRON' ) ) {\n\tdefine( 'DISABLE_WP_CRON', true );\n}\n\n";
+
+		if ( false === $anchor || ! file_put_contents( $wp_config, substr_replace( $config, $define, $anchor, 0 ) ) ) {
+			\EE::warning( "Could not set DISABLE_WP_CRON in $wp_config: WP-Cron still runs on page loads too." );
+		}
 	}
 
 	/**
