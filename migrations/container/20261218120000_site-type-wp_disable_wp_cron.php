@@ -132,23 +132,28 @@ class DisableWpCron extends Base {
 
 		$change = [
 			'path'  => $site->site_fs_path,
-			'added' => 'undefined' === $state,
+			'added' => false,
 			'cron'  => null,
 		];
-		if ( $change['added'] ) {
+		// Job first: a multisite with the constant but the main-site job would leave its subsites without WP-Cron.
+		if ( $multisite ) {
+			self::set_command( $job->id, self::wrap( WordPress::MULTISITE_CRON_COMMAND ) );
+			$change['cron']                   = $job;
+			$this->changed[ $site->site_url ] = $change;
+		}
+
+		if ( 'undefined' === $state ) {
 			$result = $this->wp( $site->site_fs_path, 'config set DISABLE_WP_CRON true --raw --type=constant' );
 			if ( 0 !== $result->return_code ) {
+				if ( $change['cron'] ) {
+					self::set_command( $job->id, $job->command );
+					unset( $this->changed[ $site->site_url ] );
+				}
 				EE::warning( "Could not set DISABLE_WP_CRON on $site->site_url (" . $this->last_line( $result ) . "). Run: $manual" );
 
 				return;
 			}
-			$this->changed[ $site->site_url ] = $change;
-		}
-
-		// After the constant: with WP-Cron still on, the loop's own `wp site list` would arm the main site's lock.
-		if ( $multisite ) {
-			self::set_command( $job->id, self::wrap( WordPress::MULTISITE_CRON_COMMAND ) );
-			$change['cron']                   = $job;
+			$change['added']                  = true;
 			$this->changed[ $site->site_url ] = $change;
 		}
 
