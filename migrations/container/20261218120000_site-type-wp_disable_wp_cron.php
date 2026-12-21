@@ -98,10 +98,10 @@ class DisableWpCron extends Base {
 			return;
 		}
 
-		$manual = "ee shell $site->site_url --command='wp config set DISABLE_WP_CRON true --raw --type=constant'";
-		if ( 'wp' !== $site->app_sub_type ) {
-			$manual .= " and ee cron update $job->id --command='" . WordPress::MULTISITE_CRON_COMMAND . "'";
-		}
+		// Not by app_sub_type: a site converted to multisite by hand still has wp there.
+		$loop   = "ee cron update $job->id --command='" . WordPress::MULTISITE_CRON_COMMAND . "'";
+		$set    = "ee shell $site->site_url --command='wp config set DISABLE_WP_CRON true --raw --type=constant'";
+		$manual = "$loop if wp eval 'echo is_multisite();' prints 1, then $set";
 
 		if ( ! $site->site_enabled ) {
 			EE::warning( "Skipped setting DISABLE_WP_CRON on $site->site_url: the site is disabled. After enabling it, run: $manual" );
