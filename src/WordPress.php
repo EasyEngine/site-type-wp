@@ -1267,9 +1267,28 @@ class WordPress extends EE_Site_Command {
 		$define = "// WP-Cron runs from this site's EasyEngine cron job (ee cron list).\n"
 			. "if ( ! defined( 'DISABLE_WP_CRON' ) ) {\n\tdefine( 'DISABLE_WP_CRON', true );\n}\n\n";
 
-		if ( false === $anchor || ! file_put_contents( $wp_config, substr_replace( $config, $define, $anchor, 0 ) ) ) {
+		if ( false === $anchor || ! $this->replace_file( $wp_config, substr_replace( $config, $define, $anchor, 0 ) ) ) {
 			\EE::warning( "Could not set DISABLE_WP_CRON in $wp_config: WP-Cron still runs on page loads too." );
 		}
+	}
+
+	/**
+	 * Replaces a file through a complete temp copy with its mode and owner, so a failed write leaves the original intact.
+	 */
+	private function replace_file( $path, $content ) {
+
+		// Next to the file, so rename() stays atomic; tempnam() may fall back to another filesystem.
+		$tmp = "$path.ee-tmp";
+		$ok  = strlen( $content ) === file_put_contents( $tmp, $content )
+			&& chmod( $tmp, fileperms( $path ) & 07777 )
+			&& chown( $tmp, fileowner( $path ) )
+			&& chgrp( $tmp, filegroup( $path ) )
+			&& rename( $tmp, $path );
+		if ( ! $ok && file_exists( $tmp ) ) {
+			unlink( $tmp );
+		}
+
+		return $ok;
 	}
 
 	/**
