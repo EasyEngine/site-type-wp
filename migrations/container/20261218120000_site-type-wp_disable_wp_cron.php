@@ -104,6 +104,13 @@ class DisableWpCron extends Base {
 			return;
 		}
 
+		// Site create's schedule at a random minute offset, as stored with the seconds field.
+		if ( ! preg_match( '#^0 [0-9]/10 \* \* \* \*$#', $job->schedule ) ) {
+			EE::log( "Left WP-Cron of $site->site_url as is: its EasyEngine cron job runs on '$job->schedule', not the schedule site create sets." );
+
+			return;
+		}
+
 		// Not by app_sub_type: a site converted to multisite by hand still has wp there.
 		$loop   = "ee cron update $job->id --command='" . WordPress::MULTISITE_CRON_COMMAND . "'";
 		$set    = "ee shell $site->site_url --command='wp config set DISABLE_WP_CRON true --raw --type=constant'";
