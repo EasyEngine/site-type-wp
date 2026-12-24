@@ -20,8 +20,8 @@ Feature: WordPress multisite (--mu=subdir|subdom)
       """
       define( 'COOKIE_DOMAIN', false );
       """
-    When I run WP-CLI 'config get MULTISITE' on site 'bh-site-type-wp-subdir.test'
-    Then STDOUT should match '/^1$/m'
+    When I run WP-CLI 'config get MULTISITE --format=json' on site 'bh-site-type-wp-subdir.test'
+    Then STDOUT should match '/^true$/m'
     When I create subsite 'bhsub1' in 'bh-site-type-wp-subdir.test'
     Then a GET request to 'http://bh-site-type-wp-subdir.test/' should return 200
     And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/' should return 200
