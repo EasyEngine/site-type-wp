@@ -26,6 +26,9 @@ Feature: WordPress multisite (--mu=subdir|subdom)
     And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/' should return 200
     And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/wp-login.php' should return 200
     And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/wp-admin' should return 301
+    # A subsite path is rewritten to the main site's files, so the uploads PHP deny applies there too, whatever the case.
+    And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/wp-content/uploads/evil.php' should return 403
+    And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/WP-Content/Uploads/evil.php' should return 403
     When I run WP-CLI 'site list --field=url' on site 'bh-site-type-wp-subdir.test'
     Then STDOUT should contain:
       """
