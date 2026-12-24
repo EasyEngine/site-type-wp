@@ -7,7 +7,7 @@ use EE\Model\Site;
 
 /**
  * Brings the PHP rules in main.conf of existing WordPress sites in line with the template, where they are still as EasyEngine wrote them:
- * the subdirectory multisite php rewrite leaves admin-tools pages at /ee-admin/ only.
+ * the subdirectory multisite php rewrite leaves admin-tools pages at /ee-admin/ only, and PHP under uploads is denied whatever the path's case.
  */
 class UpdateNginxPhpRules extends Base {
 
@@ -15,6 +15,26 @@ class UpdateNginxPhpRules extends Base {
 	const NEW_RULE = 'rewrite ^(/[^/]+)?(/(?!(?i)ee-admin/).*\.php) $2 last;';
 
 	const SUBDIR_MARKER = '# WPSUBDIRECTORY NGINX CONFIGURATION';
+
+	const INDEX_LINE = "\tindex index.php index.html index.htm;\n";
+
+	const UPLOADS_DENY = "\n\t# Disallow php in upload folder, whatever the case: macOS filesystems ignore case and may fold the long s (U+017F) to s.\n"
+		. "\t# Kept above the \\.php$ locations: the first matching regex location wins.\n"
+		. "\tlocation ~* \"(?s)^/wp-content/upload(?:s|\\xC5\\xBF)/.*\\.php$\" {\n"
+		. "\t\tdeny all;\n"
+		. "\t}\n";
+
+	const OLD_UPLOADS = "\t# Disallow php in upload folder\n"
+		. "\tlocation /wp-content/uploads/ {\n"
+		. "\t\tlocation ~ \\.php$ {\n"
+		. "\t\t\t#Prevent Direct Access Of PHP Files From Web Browsers\n"
+		. "\t\t\tdeny all;\n"
+		. "\t\t}\n"
+		. "\t}\n";
+
+	const NEW_UPLOADS = "\t# Missing uploads get nginx's 404 instead of a WordPress page.\n"
+		. "\tlocation /wp-content/uploads/ {\n"
+		. "\t}\n";
 
 	/** @var Site[] */
 	private $sites = [];
@@ -149,6 +169,17 @@ class UpdateNginxPhpRules extends Base {
 			$updated[] = 'subdirectory php rewrite';
 		} elseif ( false !== strpos( $content, self::SUBDIR_MARKER ) && false === strpos( $content, self::NEW_RULE ) ) {
 			$edited[] = 'subdirectory php rewrite';
+		}
+
+		// The deny must come before the first \.php$ location, so it goes right after the index line.
+		if ( false !== strpos( $content, self::UPLOADS_DENY ) ) {
+			return [ $content, $updated, $edited ];
+		}
+		if ( 1 === substr_count( $content, self::OLD_UPLOADS ) && 1 === substr_count( $content, self::INDEX_LINE ) ) {
+			$content   = str_replace( [ self::OLD_UPLOADS, self::INDEX_LINE ], [ self::NEW_UPLOADS, self::INDEX_LINE . self::UPLOADS_DENY ], $content );
+			$updated[] = 'uploads php deny';
+		} else {
+			$edited[] = 'uploads php deny';
 		}
 
 		return [ $content, $updated, $edited ];
