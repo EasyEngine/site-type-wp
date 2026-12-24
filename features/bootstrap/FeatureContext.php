@@ -254,17 +254,18 @@ class FeatureContext implements Context
 	 */
 	public function theSiteShouldBeMultisite( $site, $type )
 	{
-		$result = $this->run_wp_cli( $site, 'config get SUBDOMAIN_INSTALL' );
+		// Plain output is 1/empty on WP-CLI 2 but true/false on 3; JSON is true/false on both.
+		$result = $this->run_wp_cli( $site, 'config get SUBDOMAIN_INSTALL --format=json' );
 
 		if ( 0 !== $result->return_code ) {
 			throw new Exception( "Could not read SUBDOMAIN_INSTALL:\n" . $this->describe_command( $result ) );
 		}
 
-		if($type === 'subdomain' && trim($result->stdout) !== '1') {
-			throw new Exception("Expecting SUBDOMAIN_INSTALL to be 1. Got: $result->stdout");
+		if($type === 'subdomain' && trim($result->stdout) !== 'true') {
+			throw new Exception("Expecting SUBDOMAIN_INSTALL to be true. Got: $result->stdout");
 		}
-		else if($type === 'subdir' && trim($result->stdout) !== '') {
-			throw new Exception("Expecting SUBDOMAIN_INSTALL to be empty. Got: $result->stdout");
+		else if($type === 'subdir' && trim($result->stdout) !== 'false') {
+			throw new Exception("Expecting SUBDOMAIN_INSTALL to be false. Got: $result->stdout");
 		}
 		else if($type !== 'subdomain' && $type !== 'subdir') {
 			throw new Exception("Found unknown site type: $type");
