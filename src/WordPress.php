@@ -1066,10 +1066,7 @@ class WordPress extends EE_Site_Command {
 		\EE::log( 'Site entry created.' );
 
 		\EE::log( 'Creating cron entry' );
-		$cron_interval = rand( 0, 9 );
-		$cron_command  = 'wp' === $this->site_data['app_sub_type'] ? self::CRON_COMMAND : self::MULTISITE_CRON_COMMAND;
-		\EE::runcommand( 'cron create ' . $this->site_data['site_url'] . " --user=www-data --command='$cron_command' --schedule='$cron_interval/10 * * * *'" );
-		$this->disable_wp_cron();
+		$this->add_cron_job();
 
 		$env_type = \EE::get_runner()->config['env'];
 		if ( ! empty( $env_type ) && in_array( $env_type, [ 'develop', 'development', 'local', 'staging' ] ) ) {
@@ -1251,6 +1248,30 @@ class WordPress extends EE_Site_Command {
 			$this->catch_clean( $e );
 		}
 
+	}
+
+	/**
+	 * Adds the site's EasyEngine cron job and, once it exists, hands WP-Cron to it.
+	 */
+	private function add_cron_job() {
+
+		$cron_interval = rand( 0, 9 );
+		$cron_command  = 'wp' === $this->site_data['app_sub_type'] ? self::CRON_COMMAND : self::MULTISITE_CRON_COMMAND;
+		$cron_create   = 'cron create ' . $this->site_data['site_url'] . " --user=www-data --command='$cron_command' --schedule='$cron_interval/10 * * * *'";
+		$cron_result = \EE::runcommand(
+			$cron_create,
+			[
+				'exit_error' => false,
+				'return'     => 'all',
+			]
+		);
+		// The site works without the job, so a failed create only keeps WP-Cron on page loads.
+		if ( 0 === $cron_result->return_code ) {
+			$this->disable_wp_cron();
+		} else {
+			$cron_warning = "The site's cron job was not created, so WP-Cron keeps running on page loads. Add the job later with: ee $cron_create";
+			\EE::warning( $cron_warning . "\n" . $cron_result->stderr );
+		}
 	}
 
 	/**
