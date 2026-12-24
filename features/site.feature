@@ -226,6 +226,18 @@ Feature: WordPress site lifecycle (create, info, list, enable/disable, restart/r
     And a GET request to 'http://bh-site-type-wp-basic.test/.htaccess' should return 403
     And a GET request to 'http://bh-site-type-wp-basic.test/backup.sql' should return 403
     And a GET request to 'http://bh-site-type-wp-basic.test/wp-content/uploads/evil.php' should return 403
+    And a GET request to 'http://bh-site-type-wp-basic.test/WP-Content/Uploads/evil.php' should return 403
+    And a GET request to 'http://bh-site-type-wp-basic.test/wp-content/uploads/evil.PHP' should return 403
+    And a GET request to 'http://bh-site-type-wp-basic.test/wp-content/uploads/evil%0Ab.php' should return 403
+    And a GET request to 'http://bh-site-type-wp-basic.test/wp-content/upload%C5%BF/evil.php' should return 403
+    # Images under uploads keep the static-file cache headers.
+    When I run 'mkdir -p {SITES_DIR}/bh-site-type-wp-basic.test/app/htdocs/wp-content/uploads'
+    And I run 'cp {SITES_DIR}/bh-site-type-wp-basic.test/app/htdocs/wp-admin/images/wordpress-logo.png {SITES_DIR}/bh-site-type-wp-basic.test/app/htdocs/wp-content/uploads/bh-logo.png'
+    Then Request on 'http://bh-site-type-wp-basic.test/wp-content/uploads/bh-logo.png' with header 'Accept: */*' should contain following headers:
+      | header                         |
+      | HTTP/1.1 200 OK                |
+      | Access-Control-Allow-Origin: * |
+      | Cache-Control: max-age=        |
 
   Scenario: Creating an existing site fails and leaves it untouched
     Given a WordPress site 'bh-site-type-wp-basic.test' exists

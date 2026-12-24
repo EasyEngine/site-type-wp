@@ -80,7 +80,7 @@ Legend: file names are under `features/`. Scenarios that assert the correct beha
 | `/etc/hosts` entry for non-SSL/self sites only, removed on delete | site, ssl, install-options |
 | Cron entry created and removed | site, install-options |
 | WordPress install: home URL (http/https), permalinks, admin user, title, locale, version, content, `WP_ENVIRONMENT_TYPE`, `COOKIE_DOMAIN` for multisite, X-Forwarded-Proto/debug extras | site, ssl, install-options, multisite |
-| nginx WordPress hardening (readme/license/wp-config.txt/dotfiles/.sql/php in uploads) | site: WordPress hardening rules… |
+| nginx WordPress hardening (readme/license/wp-config.txt/dotfiles/.sql/php in uploads, any case) | site: WordPress hardening rules… |
 | www / non-www redirect config (only when the other name resolves) | redirect |
 | Object/page cache: plugins, wp-config constants, nginx-helper options (option vs network meta), srcache HIT/BYPASS, redis keys | cache |
 | Proxy cache files in nginx-proxy `conf.d`/`vhost.d`, `X-Proxy-Cache` header | proxy-cache |
