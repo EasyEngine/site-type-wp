@@ -96,7 +96,7 @@ server {
 		rewrite ^(/[^/]+)?(/wp-.*) $2 last;
 
 		# Redirect other php files
-		rewrite ^(/[^/]+)?(/.*\.php) $2 last;
+		rewrite ^(/[^/]+)?(/(?!(?i)ee-admin/).*\.php) $2 last;
 	}
 	{{/include_wpsubdir_conf}}
 
