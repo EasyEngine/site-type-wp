@@ -34,6 +34,14 @@ Feature: WordPress multisite (--mu=subdir|subdom)
       """
       http://bh-site-type-wp-subdir.test/bhsub1/
       """
+    # Without --url, `wp cron event run` runs only the main site, and WP-Cron is off.
+    When I run 'bin/ee cron list bh-site-type-wp-subdir.test'
+    Then STDOUT should contain:
+      """
+      sh -c 'wp site list --field=url --archived=0 --spam=0 --deleted=0 | xargs -I {} xargs wp cron event run --due-now --url={}'
+      """
+    When I run WP-CLI 'config get DISABLE_WP_CRON' on site 'bh-site-type-wp-subdir.test'
+    Then STDOUT should match '/^(1|true)$/m'
 
   Scenario: Create a subdomain multisite
     When I run 'bin/ee site create bh-site-type-wp-subdom.test --type=wp --mu=subdom'

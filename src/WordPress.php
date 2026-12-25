@@ -37,6 +37,18 @@ class WordPress extends EE_Site_Command {
 	const SUPPORTED_PHP_VERSIONS = [ '5.6', '7.0', '7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6', 'latest' ];
 
 	/**
+	 * Command of the site's EasyEngine cron job, its only WP-Cron runner: new sites get DISABLE_WP_CRON.
+	 */
+	const CRON_COMMAND = 'wp cron event run --due-now';
+
+	/**
+	 * Without --url only the main site's events run. Not `--network`: older WP-CLI lacks it, and it stops at the first site whose run is in progress.
+	 * Archived, spam and deleted subsites are left out, as WordPress itself never runs their cron.
+	 * The inner xargs turns a subsite's exit 255, which would stop the outer one, into 124, so the later subsites still run.
+	 */
+	const MULTISITE_CRON_COMMAND = 'wp site list --field=url --archived=0 --spam=0 --deleted=0 | xargs -I {} xargs wp cron event run --due-now --url={}';
+
+	/**
 	 * @var string $cache_type Type of caching being used.
 	 */
 	private $cache_type;
@@ -1054,8 +1066,7 @@ class WordPress extends EE_Site_Command {
 		\EE::log( 'Site entry created.' );
 
 		\EE::log( 'Creating cron entry' );
-		$cron_interval = rand( 0, 9 );
-		\EE::runcommand( 'cron create ' . $this->site_data['site_url'] . " --user=www-data --command='wp cron event run --due-now' --schedule='$cron_interval/10 * * * *'" );
+		$this->add_cron_job();
 
 		$env_type = \EE::get_runner()->config['env'];
 		if ( ! empty( $env_type ) && in_array( $env_type, [ 'develop', 'development', 'local', 'staging' ] ) ) {
@@ -1237,6 +1248,68 @@ class WordPress extends EE_Site_Command {
 			$this->catch_clean( $e );
 		}
 
+	}
+
+	/**
+	 * Adds the site's EasyEngine cron job and, once it exists, hands WP-Cron to it.
+	 */
+	private function add_cron_job() {
+
+		$cron_interval = rand( 0, 9 );
+		$cron_command  = 'wp' === $this->site_data['app_sub_type'] ? self::CRON_COMMAND : self::MULTISITE_CRON_COMMAND;
+		$cron_create   = 'cron create ' . $this->site_data['site_url'] . " --user=www-data --command='$cron_command' --schedule='$cron_interval/10 * * * *'";
+		$cron_result = \EE::runcommand(
+			$cron_create,
+			[
+				'exit_error' => false,
+				'return'     => 'all',
+			]
+		);
+		// The site works without the job, so a failed create only keeps WP-Cron on page loads.
+		if ( 0 === $cron_result->return_code ) {
+			$this->disable_wp_cron();
+		} else {
+			$cron_warning = "The site's cron job was not created, so WP-Cron keeps running on page loads. Add the job later with: ee $cron_create";
+			\EE::warning( $cron_warning . "\n" . $cron_result->stderr );
+		}
+	}
+
+	/**
+	 * Hands WP-Cron to the site's EasyEngine cron job. Called once the job exists, so the constant never leaves the site without a runner.
+	 */
+	private function disable_wp_cron() {
+
+		// wp_download_and_config() moved wp-config.php one level above the WordPress root; /var/www is the site's app dir.
+		$config_dir = substr( dirname( $this->site_data['site_container_fs_path'] ), strlen( '/var/www' ) );
+		$wp_config  = $this->site_data['site_fs_path'] . "/app$config_dir/wp-config.php";
+		$config     = (string) file_get_contents( $wp_config );
+		$anchor     = strpos( $config, "/* That's all, stop editing!" );
+		// Guarded and after the VIP requires, so a value set there wins.
+		$define = "// WP-Cron runs from this site's EasyEngine cron job (ee cron list).\n"
+			. "if ( ! defined( 'DISABLE_WP_CRON' ) ) {\n\tdefine( 'DISABLE_WP_CRON', true );\n}\n\n";
+
+		if ( false === $anchor || ! $this->replace_file( $wp_config, substr_replace( $config, $define, $anchor, 0 ) ) ) {
+			\EE::warning( "Could not set DISABLE_WP_CRON in $wp_config: WP-Cron still runs on page loads too." );
+		}
+	}
+
+	/**
+	 * Replaces a file through a complete temp copy with its mode and owner, so a failed write leaves the original intact.
+	 */
+	private function replace_file( $path, $content ) {
+
+		// Next to the file, so rename() stays atomic; tempnam() may fall back to another filesystem.
+		$tmp = "$path.ee-tmp";
+		$ok  = strlen( $content ) === file_put_contents( $tmp, $content )
+			&& chmod( $tmp, fileperms( $path ) & 07777 )
+			&& chown( $tmp, fileowner( $path ) )
+			&& chgrp( $tmp, filegroup( $path ) )
+			&& rename( $tmp, $path );
+		if ( ! $ok && file_exists( $tmp ) ) {
+			unlink( $tmp );
+		}
+
+		return $ok;
 	}
 
 	/**
