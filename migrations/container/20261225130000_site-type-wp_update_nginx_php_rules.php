@@ -12,7 +12,7 @@ use EE\Model\Site;
 class UpdateNginxPhpRules extends Base {
 
 	const OLD_RULE = 'rewrite ^(/[^/]+)?(/.*\.php) $2 last;';
-	const NEW_RULE = 'rewrite ^(/[^/]+)?(/(?!(?i)ee-admin/).*\.php) $2 last;';
+	const NEW_RULE = 'rewrite ^(/(?!(?i)ee-admin/)[^/]+)?(/(?!(?i)ee-admin/).*\.php) $2 last;';
 
 	const SUBDIR_MARKER = '# WPSUBDIRECTORY NGINX CONFIGURATION';
 

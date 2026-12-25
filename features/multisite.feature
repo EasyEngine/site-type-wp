@@ -13,7 +13,7 @@ Feature: WordPress multisite (--mu=subdir|subdom)
       """
       # WPSUBDIRECTORY NGINX CONFIGURATION
       rewrite ^(/[^/]+)?(/wp-.*) $2 last;
-      rewrite ^(/[^/]+)?(/(?!(?i)ee-admin/).*\.php) $2 last;
+      rewrite ^(/(?!(?i)ee-admin/)[^/]+)?(/(?!(?i)ee-admin/).*\.php) $2 last;
       server_name bh-site-type-wp-subdir.test;
       """
     And the file '{SITES_DIR}/bh-site-type-wp-subdir.test/app/wp-config.php' should contain:
