@@ -13,24 +13,36 @@ Feature: WordPress multisite (--mu=subdir|subdom)
       """
       # WPSUBDIRECTORY NGINX CONFIGURATION
       rewrite ^(/[^/]+)?(/wp-.*) $2 last;
+      rewrite ^(/(?!(?i)ee-admin/)[^/]+)?(/(?!(?i)ee-admin/).*\.php) $2 last;
       server_name bh-site-type-wp-subdir.test;
       """
     And the file '{SITES_DIR}/bh-site-type-wp-subdir.test/app/wp-config.php' should contain:
       """
       define( 'COOKIE_DOMAIN', false );
       """
-    When I run WP-CLI 'config get MULTISITE' on site 'bh-site-type-wp-subdir.test'
-    Then STDOUT should match '/^1$/m'
+    When I run WP-CLI 'config get MULTISITE --format=json' on site 'bh-site-type-wp-subdir.test'
+    Then STDOUT should match '/^true$/m'
     When I create subsite 'bhsub1' in 'bh-site-type-wp-subdir.test'
     Then a GET request to 'http://bh-site-type-wp-subdir.test/' should return 200
     And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/' should return 200
     And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/wp-login.php' should return 200
     And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/wp-admin' should return 301
+    # A subsite path is rewritten to the main site's files, so the uploads PHP deny applies there too, whatever the case.
+    And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/wp-content/uploads/evil.php' should return 403
+    And a GET request to 'http://bh-site-type-wp-subdir.test/bhsub1/WP-Content/Uploads/evil.php' should return 403
     When I run WP-CLI 'site list --field=url' on site 'bh-site-type-wp-subdir.test'
     Then STDOUT should contain:
       """
       http://bh-site-type-wp-subdir.test/bhsub1/
       """
+    # Without --url, `wp cron event run` runs only the main site, and WP-Cron is off.
+    When I run 'bin/ee cron list bh-site-type-wp-subdir.test'
+    Then STDOUT should contain:
+      """
+      sh -c 'wp site list --field=url --archived=0 --spam=0 --deleted=0 | xargs -I {} xargs wp cron event run --due-now --url={}'
+      """
+    When I run WP-CLI 'config get DISABLE_WP_CRON' on site 'bh-site-type-wp-subdir.test'
+    Then STDOUT should match '/^(1|true)$/m'
 
   Scenario: Create a subdomain multisite
     When I run 'bin/ee site create bh-site-type-wp-subdom.test --type=wp --mu=subdom'

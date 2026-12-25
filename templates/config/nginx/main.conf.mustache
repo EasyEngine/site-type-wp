@@ -22,6 +22,12 @@ server {
 
 	index index.php index.html index.htm;
 
+	# Disallow php in upload folder, whatever the case: macOS filesystems ignore case and may fold the long s (U+017F) to s.
+	# Kept above the \.php$ locations: the first matching regex location wins.
+	location ~* "(?s)^/wp-content/upload(?:s|\xC5\xBF)/.*\.php$" {
+		deny all;
+	}
+
 	{{#include_redis_conf}}
 	# Redis NGINX CONFIGURATION
 	set $skip 0;
@@ -96,7 +102,7 @@ server {
 		rewrite ^(/[^/]+)?(/wp-.*) $2 last;
 
 		# Redirect other php files
-		rewrite ^(/[^/]+)?(/.*\.php) $2 last;
+		rewrite ^(/(?!(?i)ee-admin/)[^/]+)?(/(?!(?i)ee-admin/).*\.php) $2 last;
 	}
 	{{/include_wpsubdir_conf}}
 
@@ -127,12 +133,8 @@ server {
 		access_log off;
 		log_not_found off;
 	}
-	# Disallow php in upload folder
+	# Missing uploads get nginx's 404 instead of a WordPress page.
 	location /wp-content/uploads/ {
-		location ~ \.php$ {
-			#Prevent Direct Access Of PHP Files From Web Browsers
-			deny all;
-		}
 	}
 	{{! /wpcommon.conf }}
 
